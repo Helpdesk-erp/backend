@@ -5,6 +5,7 @@ import static org.springframework.data.mongodb.core.query.Query.query;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 
 import org.bson.Document;
 import org.bson.types.ObjectId;
@@ -19,6 +20,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.sistemasintegrados.helpdesk.clientes.Cliente;
 import com.sistemasintegrados.helpdesk.clientes.ClienteRepository;
@@ -126,6 +128,30 @@ public class AuthService {
 	public void cerrarSesionesDe(String usuarioId) {
 		mongo.updateMulti(
 				query(where("usuario_id").is(usuarioId).and("estado").is("activa")),
+				Update.update("estado", "cerrada").set("fecha_cierre", Instant.now()), "sesiones");
+	}
+
+	/**
+	 * Cambia la contraseña de quien tiene la sesión iniciada, por ejemplo la
+	 * temporal que le llegó por correo. Las demás sesiones de la cuenta se
+	 * cierran en la misma transacción; la actual sigue abierta.
+	 */
+	@Transactional
+	public void cambiarClave(UsuarioAutenticado autenticado, String actual, String nueva) {
+		Usuario usuario = usuarios.findById(autenticado.id())
+			.orElseThrow(() -> new ReglaNegocioException(HttpStatus.NOT_FOUND, "El usuario ya no existe"));
+		if (!encoder.matches(actual, usuario.passwordHash())) {
+			throw new ReglaNegocioException(HttpStatus.BAD_REQUEST, "Revise los datos del formulario",
+					Map.of("actual", "La contraseña actual no es correcta"));
+		}
+		if (encoder.matches(nueva, usuario.passwordHash())) {
+			throw new ReglaNegocioException(HttpStatus.BAD_REQUEST, "Revise los datos del formulario",
+					Map.of("nueva", "La nueva contraseña debe ser distinta de la actual"));
+		}
+		mongo.updateFirst(query(where("_id").is(usuario.id())), Update.update("password_hash", encoder.encode(nueva)), "usuarios");
+		mongo.updateMulti(
+				query(where("usuario_id").is(usuario.id()).and("estado").is("activa")
+					.and("_id").ne(new ObjectId(autenticado.sesionId()))),
 				Update.update("estado", "cerrada").set("fecha_cierre", Instant.now()), "sesiones");
 	}
 

@@ -36,6 +36,13 @@ public class PagoController {
 		return pagos.listar(clienteId, estado);
 	}
 
+	/** RF-36. Historial completo de pagos del cliente que tiene la sesión iniciada. */
+	@GetMapping("/mios")
+	@PreAuthorize("hasRole('cliente')")
+	public List<Document> mios(@AuthenticationPrincipal UsuarioAutenticado usuario) {
+		return pagos.listar(usuario.clienteId(), null);
+	}
+
 	/** Un pago rechazado suspende el paquete; uno aprobado reactiva el paquete suspendido. */
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)

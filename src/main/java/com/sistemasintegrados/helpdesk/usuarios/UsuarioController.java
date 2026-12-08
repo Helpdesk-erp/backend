@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.sistemasintegrados.helpdesk.auth.UsuarioAutenticado;
+import com.sistemasintegrados.helpdesk.correo.NotificacionService;
 import com.sistemasintegrados.helpdesk.reportes.ReportesService;
 
 import jakarta.validation.Valid;
@@ -29,9 +30,12 @@ public class UsuarioController {
 
 	private final ReportesService reportes;
 
-	public UsuarioController(UsuarioService usuarios, ReportesService reportes) {
+	private final NotificacionService notificaciones;
+
+	public UsuarioController(UsuarioService usuarios, ReportesService reportes, NotificacionService notificaciones) {
 		this.usuarios = usuarios;
 		this.reportes = reportes;
+		this.notificaciones = notificaciones;
 	}
 
 	@GetMapping
@@ -51,7 +55,11 @@ public class UsuarioController {
 	@ResponseStatus(HttpStatus.CREATED)
 	@PreAuthorize("hasAuthority('usuarios:gestionar')")
 	public CuentaCreada crear(@Valid @RequestBody CrearUsuarioRequest datos) {
-		return usuarios.crearParaEmpleado(datos);
+		CuentaCreada cuenta = usuarios.crearParaEmpleado(datos);
+		Document fila = (Document) cuenta.registro();
+		notificaciones.credenciales(cuenta.usuarioId(), cuenta.correo(), NotificacionService.primerNombre(fila.getString("nombre")),
+				cuenta.usuario(), cuenta.claveTemporal());
+		return cuenta.conEnvio(notificaciones.enviaCorreos());
 	}
 
 	@PutMapping("/{id}")

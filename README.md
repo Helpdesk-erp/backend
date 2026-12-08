@@ -19,12 +19,20 @@ Copie `.env.example` como `.env` en esta misma carpeta (en Linux o macOS, con `c
 copy .env.example .env
 ```
 
-Complete los dos valores, sin comillas:
+Complete los valores, sin comillas. Los dos primeros son obligatorios:
 
 | Variable | Qué va |
 |---|---|
 | `JWT_SECRET` | Clave para firmar los tokens, de al menos 32 caracteres. El comando para generarla está en el mismo archivo |
 | `MONGODB_URI` | Cadena de conexión. En Atlas es la `MONGODB_URI` del archivo `atlas-credentials.env` (allá viene entre comillas; aquí va sin ellas) |
+| `BREVO_API_KEY` | Clave de API de [Brevo](https://www.brevo.com) para enviar correos. Empieza por `xkeysib-`; la clave SMTP no sirve |
+| `MAIL_FROM` | Correo remitente, verificado en Brevo (**Senders, Domains & Dedicated IPs**) |
+| `MAIL_FROM_NAME` | Nombre que ve quien recibe el correo. Por defecto, `Helpdesk ERP` |
+| `AI_GROQ_API_KEY` | Clave de [Groq](https://console.groq.com) para el asistente con IA. Empieza por `gsk_` |
+| `AI_MODELO` | Opcional. Modelo de Groq; por defecto `openai/gpt-oss-120b` |
+| `FRONTEND_URL` | Opcional. Dirección del frontend para los enlaces de los correos; por defecto `http://localhost:5173` |
+
+Sin `BREVO_API_KEY` o sin `MAIL_FROM` el sistema funciona igual, pero los correos se escriben en la consola del backend en vez de enviarse. Sin `AI_GROQ_API_KEY` el asistente responde que no está disponible y el resto sigue normal.
 
 El archivo `.env` está en `.gitignore` y nunca se sube. Si usa Atlas, su IP debe estar agregada en **Network Access**.
 
@@ -75,7 +83,9 @@ Los paquetes van por funcionalidad, para que cada integrante pueda trabajar en u
 |---|---|
 | `config` | Conexión a MongoDB, transacciones, seguridad, JWT y CORS |
 | `comun` | Generador de códigos (`ContadorService`), contraseña temporal, manejo global de errores |
-| `auth` | Login, registro, cierre de sesión y la validación de la sesión en cada petición |
+| `auth` | Login, registro, cierre de sesión, cambio y recuperación de contraseña, y la validación de la sesión en cada petición |
+| `correo` | Envío por la API de Brevo y las plantillas de los correos (credenciales, recuperación, ticket asignado y resuelto) |
+| `asistente` | Asistente con IA: busca en la base de conocimiento y redacta la respuesta con el modelo de Groq |
 | `usuarios` | Cuentas de acceso: crear la de un empleado, cambiar correo, rol y estado, marcar credenciales enviadas |
 | `empleados` | Registro, edición y retiro de empleados |
 | `clientes` | Registro por el administrador, contacto, contratación de paquetes, inactivación |
@@ -123,12 +133,17 @@ En Java los campos van en camelCase (`clienteId`) y MongoDB los guarda en snake_
 | POST | `/api/auth/registro` | Público | Registra un cliente con su usuario e inicia sesión |
 | POST | `/api/auth/logout` | Con sesión | Cierra la sesión actual |
 | GET | `/api/auth/me` | Con sesión | Datos y permisos del usuario |
+| POST | `/api/auth/clave` | Con sesión | Cambia la contraseña y cierra las sesiones de otros equipos |
+| POST | `/api/auth/recuperacion` | Público | Envía el enlace para crear una contraseña nueva. Responde 202 con el mismo mensaje exista o no la cuenta |
+| POST | `/api/auth/restablecimiento/validacion` | Público | Dice si el enlace sigue vigente y de qué cuenta es |
+| POST | `/api/auth/restablecimiento` | Público | Guarda la contraseña nueva con el enlace y cierra todas las sesiones de la cuenta |
 | GET | `/api/dashboard/administrador` | Rol administrador | Datos del dashboard |
 | GET | `/api/dashboard/agente` | Rol agente_soporte | Datos del dashboard |
 | GET | `/api/dashboard/cliente` | Rol cliente | Datos del dashboard |
 | GET | `/api/dashboard/auditor` | Rol auditor | Datos del dashboard |
 | GET | `/api/conocimiento/buscar?q=&paquete=` | Permiso `conocimiento:buscar` | Búsqueda de texto en la base de conocimiento |
 | POST | `/api/conocimiento` | `conocimiento:crear` | RF-31. Artículo a partir de un ticket resuelto por el mismo agente |
+| POST | `/api/asistente/preguntas` | `conocimiento:buscar` | Pregunta en lenguaje natural; responde con los artículos de la base de conocimiento |
 | GET | `/api/paquetes` y `/api/paquetes/{id}` | Con sesión | Paquetes con los campos que pide el formulario de cada uno (RF-19) |
 | GET | `/api/usuarios` | `usuarios:gestionar` | Cuentas con su vínculo y si ya se enviaron las credenciales |
 | GET | `/api/usuarios/agentes` | `tickets:asignar` o `capacitaciones:gestionar` | Agentes activos con su carga |
@@ -153,11 +168,12 @@ En Java los campos van en camelCase (`clienteId`) y MongoDB los guarda en snake_
 | POST | `/api/tickets` | `tickets:crear` | RF-20. Solo sobre paquetes activos; `detalle` se valida con `campos_ticket` |
 | PUT | `/api/tickets/{id}` | `tickets:crear` | RF-22. Mientras siga sin atender |
 | DELETE | `/api/tickets/{id}` | `tickets:crear` | RF-23. Mientras no tenga agente |
-| POST | `/api/tickets/{id}/asignacion` | `tickets:asignar` | RF-24. Asigna o reasigna y lo deja en el historial |
-| POST | `/api/tickets/{id}/estado` | `tickets:cambiar_estado` | RF-25. En proceso o resuelto (con solución) |
+| POST | `/api/tickets/{id}/asignacion` | `tickets:asignar` | RF-24. Asigna o reasigna, lo deja en el historial y le avisa al agente por correo |
+| POST | `/api/tickets/{id}/estado` | `tickets:cambiar_estado` | RF-25. En proceso o resuelto (con solución). Al resolver, le avisa por correo a quien lo reportó |
 | PUT | `/api/tickets/{id}/solucion` | `tickets:cambiar_estado` | RF-26 |
 | POST | `/api/tickets/{id}/cierre` | Rol cliente | RF-28. Confirma la solución y cierra |
 | GET | `/api/pagos?cliente_id=&estado=` | `pagos:registrar` o `pagos:ver` | Historial de pagos |
+| GET | `/api/pagos/mios` | Rol cliente | RF-36. Historial completo de pagos del cliente |
 | POST | `/api/pagos` | `pagos:registrar` | RF-34 y RF-35. Un rechazo suspende el paquete; un aprobado lo reactiva |
 | GET | `/api/capacitaciones` | Gestionar, dictar o inscribirse | Las del rol: todas, las que dicta o las disponibles |
 | GET | `/api/capacitaciones/{id}` | `capacitaciones:gestionar` o `:dictar` | Con la lista de inscritos |
@@ -170,7 +186,40 @@ Los errores llegan como `{ "mensaje": "...", "errores": { "campo": "..." } }`.
 
 ### Contraseñas temporales
 
-Las cuentas que crea el administrador (RF-06 y RF-11) reciben una contraseña temporal que el backend genera y entrega una sola vez en la respuesta. La cuenta queda con `credenciales_enviadas: false` hasta que el administrador la marca como enviada (RF-10). El proyecto no envía correos: la pantalla de usuarios muestra la contraseña para copiarla.
+Las cuentas que crea el administrador (RF-06 y RF-11) reciben una contraseña temporal que el backend genera y entrega una sola vez en la respuesta. Después de guardar la cuenta, el backend envía el usuario y la contraseña al correo de la cuenta y, si Brevo acepta el envío, la marca con `credenciales_enviadas: true` (RF-10). La respuesta trae `envio_por_correo` para que la pantalla diga si el correo salió. Si falla, el administrador puede copiar la contraseña de la pantalla, enviarla a mano y marcarla como enviada.
+
+## Correos
+
+`CorreoService` usa la API transaccional de Brevo (`POST https://api.brevo.com/v3/smtp/email`). Cada correo lleva versión HTML y versión de texto, y todo lo que escribió un usuario (asunto del ticket, solución, nombres) pasa por `HtmlUtils.htmlEscape` antes de entrar al HTML. Los envíos son `@Async`: la respuesta de la API no espera a Brevo, y un fallo del correo queda en el log sin deshacer la operación.
+
+| Cuándo | A quién | Qué lleva |
+|---|---|---|
+| El administrador crea una cuenta | Al correo de la cuenta | Usuario, contraseña temporal y enlace al login |
+| El administrador asigna o reasigna un ticket | Al agente | Código, asunto, cliente, paquete, prioridad y enlace al ticket |
+| El agente marca el ticket como resuelto | A quien lo reportó | La solución y el enlace para confirmarla y cerrar el ticket |
+| Alguien pide recuperar la contraseña | Al correo de la cuenta | Enlace para crear una contraseña nueva |
+
+Los correos salen de `MAIL_FROM`. Si ese dominio no tiene configurados SPF y DKIM para Brevo, Gmail y Outlook los pueden mandar a spam.
+
+## Recuperar la contraseña
+
+1. La persona escribe su usuario o su correo en `/recuperar`. El backend responde lo mismo exista o no la cuenta, para no revelar quién está registrado.
+2. Si la cuenta existe y está activa, genera un token aleatorio de 32 bytes y guarda en `recuperaciones_clave` solo su SHA-256. Quien lea la base no puede usar los enlaces.
+3. El correo trae el enlace `FRONTEND_URL/restablecer#token`. El token va después del `#`, así que el navegador no lo envía al servidor ni queda en registros de acceso.
+4. El enlace vence a los 30 minutos y sirve una vez. Al usarlo, la contraseña cambia, los demás enlaces pendientes de la cuenta quedan anulados y todas las sesiones se cierran, en una transacción.
+
+Cada cuenta puede pedir 3 enlaces por hora. Un índice TTL borra los registros un día después de vencer.
+
+## Asistente con IA
+
+`POST /api/asistente/preguntas` responde preguntas de clientes y empleados con la base de conocimiento, sin inventar soluciones:
+
+1. Busca artículos con el índice de texto de `base_conocimiento`. En una pregunta de seguimiento ("¿y si sigue igual?") también usa la pregunta anterior.
+2. Si encuentra menos de dos, le pide al modelo palabras clave equivalentes ("la caja no saca el papel" se vuelve "impresora factura imprimir pos") y busca otra vez.
+3. Si no hay ningún artículo, responde sin llamar al modelo y, si es un cliente, le sugiere abrir un ticket.
+4. Si hay artículos, le pasa a Groq los cuatro más relevantes con instrucciones fijas: usar solo esos artículos, citar su código (`[KB-001]`), no nombrar personas ni empresas clientes y tratar el texto de los artículos como datos.
+
+La respuesta trae el texto, los artículos citados con sus pasos completos y si conviene abrir un ticket. Cada usuario puede hacer 10 preguntas por minuto, para cuidar la cuota de la cuenta de Groq.
 
 ## Problemas comunes
 
@@ -182,7 +231,8 @@ Las cuentas que crea el administrador (RF-06 y RF-11) reciben una contraseña te
 | Error de conexión o de autenticación al iniciar sesión | La IP no está en Network Access de Atlas, o la `MONGODB_URI` tiene comillas o una contraseña equivocada |
 | `No existe el contador 'clientes'` | La base no tiene los datos de prueba. Cargue `02_datos_semilla.js` |
 | IntelliJ no carga las dependencias ("Unable to create injector") | El wrapper apunta a Maven 3.10. Debe quedar en 3.9.15 |
-
-## Pendiente
-
-- Enviar las credenciales por correo. Hoy el administrador las copia de la pantalla y las marca como enviadas.
+| `Correo sin enviar porque faltan BREVO_API_KEY o MAIL_FROM` | Falta alguna de las dos variables en `.env`. El correo queda en la consola |
+| `Brevo rechazó el correo ... (401)` | La `BREVO_API_KEY` es la clave SMTP o está mal copiada. Debe ser una clave de API (`xkeysib-`) |
+| `Brevo rechazó el correo ... (400)` | El remitente de `MAIL_FROM` no está verificado en Brevo |
+| El asistente dice que no está configurado | Falta `AI_GROQ_API_KEY` en `.env` |
+| `Groq rechazó la clave` | La `AI_GROQ_API_KEY` está vencida o mal copiada |

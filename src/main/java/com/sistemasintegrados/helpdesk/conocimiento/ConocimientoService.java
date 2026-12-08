@@ -90,6 +90,14 @@ public class ConocimientoService {
 	 * @param paquete opcional, limita la búsqueda a un paquete
 	 */
 	public List<Document> buscar(String texto, String paquete) {
+		return buscar(texto, paquete, 10);
+	}
+
+	/**
+	 * Igual que buscar(texto, paquete), con un máximo de resultados. El asistente
+	 * con IA lo usa para pasarle al modelo solo los artículos más relevantes.
+	 */
+	public List<Document> buscar(String texto, String paquete, int limite) {
 		if (texto == null || texto.isBlank() || texto.trim().length() < 2) {
 			return List.of();
 		}
@@ -104,7 +112,7 @@ public class ConocimientoService {
 			.projection(new Document("titulo", 1).append("paquete", 1).append("problema", 1).append("pasos", 1)
 				.append("solucion", 1).append("palabras_clave", 1).append("ticket_id", 1).append("relevancia", relevancia))
 			.sort(new Document("relevancia", relevancia))
-			.limit(10)
+			.limit(limite)
 			.into(new ArrayList<>());
 		articulos.forEach(articulo -> articulo.put("id", articulo.remove("_id")));
 		return articulos;

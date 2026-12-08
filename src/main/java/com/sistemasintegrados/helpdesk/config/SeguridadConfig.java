@@ -40,7 +40,8 @@ public class SeguridadConfig {
 			.cors(Customizer.withDefaults())
 			.sessionManagement(sesion -> sesion.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 			.authorizeHttpRequests(rutas -> rutas
-				.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/registro").permitAll()
+				.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/registro", "/api/auth/recuperacion",
+						"/api/auth/restablecimiento", "/api/auth/restablecimiento/validacion").permitAll()
 				.anyRequest().authenticated())
 			.oauth2ResourceServer(recurso -> recurso
 				.jwt(jwt -> jwt.jwtAuthenticationConverter(convertidor))

@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.sistemasintegrados.helpdesk.auth.UsuarioAutenticado;
+import com.sistemasintegrados.helpdesk.correo.NotificacionService;
 import com.sistemasintegrados.helpdesk.usuarios.CuentaCreada;
 
 import jakarta.validation.Valid;
@@ -28,8 +29,11 @@ public class ClienteController {
 
 	private final ClienteService clientes;
 
-	public ClienteController(ClienteService clientes) {
+	private final NotificacionService notificaciones;
+
+	public ClienteController(ClienteService clientes, NotificacionService notificaciones) {
 		this.clientes = clientes;
+		this.notificaciones = notificaciones;
 	}
 
 	@GetMapping
@@ -55,7 +59,11 @@ public class ClienteController {
 	@ResponseStatus(HttpStatus.CREATED)
 	@PreAuthorize("hasAuthority('clientes:gestionar')")
 	public CuentaCreada registrar(@Valid @RequestBody ClienteRequest datos) {
-		return clientes.registrar(datos);
+		// El correo sale después de que la transacción guardó el cliente y su cuenta
+		CuentaCreada cuenta = clientes.registrar(datos);
+		Cliente cliente = (Cliente) cuenta.registro();
+		notificaciones.credenciales(cuenta.usuarioId(), cuenta.correo(), cliente.nombre(), cuenta.usuario(), cuenta.claveTemporal());
+		return cuenta.conEnvio(notificaciones.enviaCorreos());
 	}
 
 	@PutMapping("/{id}")

@@ -28,6 +28,8 @@ import com.sistemasintegrados.helpdesk.auth.UsuarioAutenticado;
 import com.sistemasintegrados.helpdesk.clientes.Cliente;
 import com.sistemasintegrados.helpdesk.clientes.ClienteRepository;
 import com.sistemasintegrados.helpdesk.comun.ContadorService;
+import com.sistemasintegrados.helpdesk.correo.NotificacionService;
+import com.sistemasintegrados.helpdesk.correo.ResumenTicket;
 import com.sistemasintegrados.helpdesk.comun.ReglaNegocioException;
 import com.sistemasintegrados.helpdesk.comun.Textos;
 import com.sistemasintegrados.helpdesk.paquetes.Paquete;
@@ -70,14 +72,17 @@ public class TicketService {
 
 	private final ReportesService reportes;
 
+	private final NotificacionService notificaciones;
+
 	public TicketService(MongoTemplate mongo, ContadorService contadores, ClienteRepository clientes,
-			PaqueteRepository paquetes, UsuarioService usuarios, ReportesService reportes) {
+			PaqueteRepository paquetes, UsuarioService usuarios, ReportesService reportes, NotificacionService notificaciones) {
 		this.mongo = mongo;
 		this.contadores = contadores;
 		this.clientes = clientes;
 		this.paquetes = paquetes;
 		this.usuarios = usuarios;
 		this.reportes = reportes;
+		this.notificaciones = notificaciones;
 	}
 
 	/**
@@ -279,7 +284,13 @@ public class TicketService {
 					.push("historial", evento("asignado", administrador.id(), comentario)),
 				"tickets");
 		comprobarCambio(resultado);
-		return detalle(id, administrador);
+
+		// Correo al agente; se envía en otro hilo y no frena la respuesta
+		Document actualizado = detalle(id, administrador);
+		Document elegido = agente.getFirst();
+		notificaciones.ticketAsignado(elegido.getString("correo"), NotificacionService.primerNombre(elegido.getString("nombre")),
+				ResumenTicket.de(actualizado), ticket.agenteId() != null);
+		return actualizado;
 	}
 
 	/**
@@ -309,7 +320,15 @@ public class TicketService {
 				query(where("_id").is(id).and("agente_id").is(agente.id()).and("estado").is(ticket.estado())),
 				cambio, "tickets");
 		comprobarCambio(resultado);
-		return detalle(id, agente);
+
+		Document actualizado = detalle(id, agente);
+		if ("resuelto".equals(datos.estado())) {
+			// Correo a quien reportó el ticket para que entre a confirmar la solución (RF-27 y RF-28)
+			usuarios.listar(new Document("_id", actualizado.getString("reportado_por"))).stream().findFirst()
+				.ifPresent(cliente -> notificaciones.ticketResuelto(cliente.getString("correo"), cliente.getString("nombre"),
+						ResumenTicket.de(actualizado), actualizado.getString("solucion")));
+		}
+		return actualizado;
 	}
 
 	/**

@@ -1,5 +1,7 @@
 package com.sistemasintegrados.helpdesk.auth;
 
+import java.util.Map;
+
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -25,9 +27,12 @@ public class AuthController {
 
 	private final RegistroClienteService registro;
 
-	public AuthController(AuthService auth, RegistroClienteService registro) {
+	private final RecuperacionService recuperacion;
+
+	public AuthController(AuthService auth, RegistroClienteService registro, RecuperacionService recuperacion) {
 		this.auth = auth;
 		this.registro = registro;
+		this.recuperacion = recuperacion;
 	}
 
 	@PostMapping("/login")
@@ -52,6 +57,37 @@ public class AuthController {
 	@GetMapping("/me")
 	public UsuarioActual yo(@AuthenticationPrincipal UsuarioAutenticado usuario) {
 		return auth.usuarioActual(usuario);
+	}
+
+	/** Cambiar la contraseña con la sesión iniciada. */
+	@PostMapping("/clave")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void cambiarClave(@AuthenticationPrincipal UsuarioAutenticado usuario, @Valid @RequestBody CambioClaveRequest datos) {
+		auth.cambiarClave(usuario, datos.actual(), datos.nueva());
+	}
+
+	/**
+	 * "¿Olvidó su contraseña?". La respuesta es la misma exista o no la cuenta,
+	 * para no revelar qué usuarios o correos están registrados.
+	 */
+	@PostMapping("/recuperacion")
+	@ResponseStatus(HttpStatus.ACCEPTED)
+	public Map<String, String> recuperar(@Valid @RequestBody SolicitudRecuperacionRequest datos, HttpServletRequest peticion) {
+		recuperacion.solicitar(datos.usuario(), peticion.getRemoteAddr());
+		return Map.of("mensaje", "Si hay una cuenta activa con esos datos, le enviamos un correo con un enlace para crear "
+				+ "una nueva contraseña. Revise también la carpeta de spam.");
+	}
+
+	/** Dice si el enlace del correo todavía sirve, antes de mostrar el formulario. */
+	@PostMapping("/restablecimiento/validacion")
+	public Map<String, Object> validarEnlace(@Valid @RequestBody TokenRequest datos) {
+		return recuperacion.validar(datos.token());
+	}
+
+	@PostMapping("/restablecimiento")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void restablecer(@Valid @RequestBody RestablecerClaveRequest datos) {
+		recuperacion.restablecer(datos.token(), datos.password());
 	}
 
 }

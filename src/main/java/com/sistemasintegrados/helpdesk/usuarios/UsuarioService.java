@@ -122,7 +122,7 @@ public class UsuarioService {
 				null,
 				Instant.now());
 		mongo.insert(usuario);
-		return new CuentaCreada(fila(usuario.id()), usuario.usuario(), clave);
+		return new CuentaCreada(fila(usuario.id()), usuario.id(), usuario.usuario(), clave, usuario.correo(), false);
 	}
 
 	/**

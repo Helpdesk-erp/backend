@@ -151,7 +151,7 @@ public class ClienteService {
 
 		mongo.insert(cliente);
 		mongo.insert(usuario);
-		return new CuentaCreada(cliente, usuario.usuario(), clave);
+		return new CuentaCreada(cliente, usuario.id(), usuario.usuario(), clave, usuario.correo(), false);
 	}
 
 	/** RF-12. Contacto y dirección; el representante solo aplica a empresas y personas jurídicas. */
